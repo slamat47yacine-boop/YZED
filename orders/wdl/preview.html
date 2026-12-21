@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SaaS dashboard with navbar, 3 pricing ca</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Inter, system-ui, sans-serif; background: #f8fafc; color: #0f172a; min-height: 100vh; position: relative; padding: 24px; }
+    .navbar{ display:flex; flex-direction:row; gap:16px; align-items:center; justify-content:space-between; background:#e1e3e6; padding:16px }
+.navbar:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx2_2{ color:#15171a; font-weight:700; font-size:16px }
+.tx2_2:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.login_btn{ height:40px; padding:0 16px; background:#2563EB; color:#FFFFFF; border-radius:8px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; transition:background 150ms }
+.login_btn:hover{ background:#0f285e }
+.login_btn:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.pricing_cards{ display:flex; flex-direction:row; gap:16px; align-items:center; justify-content:space-between; background:#e1e3e6; padding:24px }
+.pricing_cards:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.cd1_5{ background:#FFFFFF; border:1px solid #e2e8f0; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px }
+.cd1_5:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx3_6{ color:#2b2e33; font-weight:500 }
+.tx3_6:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx4_7{ color:#15171a; font-weight:700; font-size:16px }
+.tx4_7:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.bt1_8{ height:40px; padding:0 16px; background:#15171a; color:#FFFFFF; border-radius:8px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; transition:background 150ms }
+.bt1_8:hover{ background:#111827 }
+.bt1_8:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.cd1_9{ background:#FFFFFF; border:1px solid #e2e8f0; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px }
+.cd1_9:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx3_10{ color:#2b2e33; font-weight:500 }
+.tx3_10:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx4_11{ color:#15171a; font-weight:700; font-size:16px }
+.tx4_11:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.bt1_12{ height:40px; padding:0 16px; background:#15171a; color:#FFFFFF; border-radius:8px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; transition:background 150ms }
+.bt1_12:hover{ background:#111827 }
+.bt1_12:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.cd1_13{ background:#FFFFFF; border:1px solid #e2e8f0; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px }
+.cd1_13:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx3_14{ color:#2b2e33; font-weight:500 }
+.tx3_14:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx4_15{ color:#15171a; font-weight:700; font-size:16px }
+.tx4_15:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.bt1_16{ height:40px; padding:0 16px; background:#15171a; color:#FFFFFF; border-radius:8px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; transition:background 150ms }
+.bt1_16:hover{ background:#111827 }
+.bt1_16:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.login{ background:#FFFFFF; border:1px solid #e2e8f0; border-radius:12px; padding:24px; display:flex; flex-direction:column; gap:12px; min-width:320px; max-width:90vw; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2) }
+.login:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.tx2_18{ color:#15171a; font-weight:700; font-size:16px }
+.tx2_18:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.in1_19{ height:40px; padding:0 12px; background:#FFFFFF; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:100%; outline:none }
+.in1_19:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+.bt1_20{ height:40px; padding:0 16px; background:#c4c7cc; color:#15171a; border-radius:8px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; transition:background 150ms }
+.bt1_20:hover{ background:#111827 }
+.bt1_20:focus-visible{ outline:2px solid #2563eb; outline-offset:2px }
+  </style>
+</head>
+<body>
+<div class="rw1 navbar"><p class="tx2 tx2_2">SaaS Dashboard</p><button class="bt1 login_btn" onclick="document.getElementById('login').style.display='flex'">Sign In</button></div>
+<div class="rw1 pricing_cards"><div class="cd1 cd1_5"><p class="tx3 tx3_6">Basic Plan</p><p class="tx4 tx4_7">Free</p><button class="bt1 bt1_8">Sign Up</button></div><div class="cd1 cd1_9"><p class="tx3 tx3_10">Premium Plan</p><p class="tx4 tx4_11">$10/month</p><button class="bt1 bt1_12">Sign Up</button></div><div class="cd1 cd1_13"><p class="tx3 tx3_14">Enterprise Plan</p><p class="tx4 tx4_15">$20/month</p><button class="bt1 bt1_16">Sign Up</button></div></div>
+<div id="login" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);align-items:center;justify-content:center;z-index:50"><div class="md1 login"><p class="tx2 tx2_18">Welcome</p><input class="in1 in1_19" type="text" placeholder="Email" /><button class="bt1 bt1_20" onclick="document.getElementById('login').style.display='none'">Close</button></div></div>
+</body>
+</html>
