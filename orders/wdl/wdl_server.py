@@ -332,7 +332,89 @@ hlWrap.addEventListener('drop', e => {
     if (typeof reader.result !== 'string') return;
     ta.value = reader.result;
     sync();
-    run(true);
+    
+/* ---------- export HTML / CSS / JS ---------- */
+function downloadTextFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function getCompiledHtml() {
+  const res = await fetch('/compile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: ta.value })
+  });
+  const data = await res.json();
+  return data.html || '';
+}
+
+function splitBundle(fullHtml) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(fullHtml, 'text/html');
+
+  const cssParts = [];
+  doc.querySelectorAll('style').forEach(el => {
+    cssParts.push(el.textContent.trim());
+    el.remove();
+  });
+
+  const jsParts = [];
+  doc.querySelectorAll('script').forEach(el => {
+    if (!el.src) {
+      jsParts.push(el.textContent.trim());
+      el.remove();
+    }
+  });
+
+  const link = doc.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'styles.css';
+  doc.head.appendChild(link);
+
+  const script = doc.createElement('script');
+  script.src = 'app.js';
+  script.defer = true;
+  doc.body.appendChild(script);
+
+  return {
+    html: '<!DOCTYPE html>\n' + doc.documentElement.outerHTML,
+    css: cssParts.join('\n\n'),
+    js: jsParts.join('\n\n')
+  };
+}
+
+const dlHtmlBtn = $('btn-dl-html');
+if (dlHtmlBtn) {
+  dlHtmlBtn.addEventListener('click', async () => {
+    const html = await getCompiledHtml();
+    if (!html) return;
+    downloadTextFile('index.html', html, 'text/html;charset=utf-8');
+    if (typeof setStatus === 'function') setStatus('Downloaded index.html', false);
+  });
+}
+
+const dlSplitBtn = $('btn-dl-split');
+if (dlSplitBtn) {
+  dlSplitBtn.addEventListener('click', async () => {
+    const html = await getCompiledHtml();
+    if (!html) return;
+    const files = splitBundle(html);
+    downloadTextFile('index.html', files.html, 'text/html;charset=utf-8');
+    setTimeout(() => downloadTextFile('styles.css', files.css, 'text/css;charset=utf-8'), 150);
+    setTimeout(() => downloadTextFile('app.js', files.js, 'application/javascript;charset=utf-8'), 300);
+    if (typeof setStatus === 'function') setStatus('Downloaded index.html, styles.css, app.js', false);
+  });
+}
+
+run(true);
     setStatus(`Loaded ${file.name}`, false);
   };
   reader.readAsText(file);
