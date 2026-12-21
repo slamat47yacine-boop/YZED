@@ -1,31 +1,46 @@
 import time
+from functools import lru_cache
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from orders.wdl.skill_tool import wdl_to_page_ex
-
-app = FastAPI(title="WDL v1.0 Studio")
-
-
 from orders.wdl.formatter import format_wdl, get_completions
 
+app = FastAPI(title="WDL v1.0 Studio")
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+MAX_CODE_CHARS = 200_000
+
+
 class CompileReq(BaseModel):
-    code: str
+    code: str = Field(max_length=MAX_CODE_CHARS)
+
+
+@lru_cache(maxsize=128)
+def _compile_cached(code: str) -> dict:
+    t0 = time.perf_counter()
+    page, diags = wdl_to_page_ex(code, title="WDL Preview")
+    levels = [d.level for d in diags]
+    return {
+        "html": page,
+        "diagnostics": [d.to_dict() for d in diags],
+        "errors": levels.count("error"),
+        "warnings": levels.count("warning"),
+        "ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
+
+
+@lru_cache(maxsize=1)
+def _completions_cached() -> dict:
+    return get_completions()
 
 
 @app.post("/compile")
 def compile_wdl(req: CompileReq):
-    t0 = time.perf_counter()
-    page, diags = wdl_to_page_ex(req.code, title="WDL Preview")
-    return {
-        "html": page,
-        "diagnostics": [d.to_dict() for d in diags],
-        "errors": sum(d.level == "error" for d in diags),
-        "warnings": sum(d.level == "warning" for d in diags),
-        "ms": round((time.perf_counter() - t0) * 1000, 1),
-    }
+    return _compile_cached(req.code)
 
 
 @app.post("/format")
@@ -35,12 +50,7 @@ def format_code(req: CompileReq):
 
 @app.get("/completions")
 def completions():
-    return get_completions()
-
-
-@app.get("/", response_class=HTMLResponse)
-def studio():
-    return STUDIO_HTML
+    return _completions_cached()
 
 
 STUDIO_HTML = r"""<!doctype html>
@@ -53,20 +63,43 @@ STUDIO_HTML = r"""<!doctype html>
   :root { --bg:#0b1120; --panel:#111a2e; --line:#243049; --text:#e2e8f0; --dim:#8a97b1;
           --accent:#38bdf8; --err:#f87171; --warn:#fbbf24; --info:#7dd3fc; }
   * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,sans-serif; }
-  body { height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); }
-  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  body { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex:0 0 auto; }
   header h1 { font-size:15px; font-weight:700; color:var(--accent); margin-right:auto; }
   .seg { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .seg button { background:none; border:0; color:var(--dim); padding:6px 12px; font-size:12px; cursor:pointer; }
   .seg button.on { background:var(--line); color:var(--text); }
   select, .btn { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12px; cursor:pointer; }
   .btn.primary { background:#0ea5e9; border-color:#0ea5e9; color:#fff; font-weight:600; }
+  .btn:disabled { opacity:.5; cursor:default; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  main { flex:1; display:grid; grid-template-columns:minmax(320px,1fr) 1.3fr; min-height:0; }
-  .left { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
-  textarea { flex:1; min-height:0; width:100%; background:#050a16; color:var(--text); border:0; padding:14px;
-             font-family:ui-monospace,Menlo,monospace; font-size:13px; line-height:1.55; resize:none; outline:none; tab-size:2; }
-  #console { height:150px; overflow:auto; background:var(--panel); border-top:1px solid var(--line); font-size:12px; }
+  main { flex:1; display:flex; min-height:0; }
+  .left { width:44%; min-width:220px; max-width:80%; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .right { flex:1; min-width:220px; background:#1b2438; display:flex; justify-content:center; min-height:0; padding:0; }
+  #resizer-v, #resizer-h { background:var(--line); flex:0 0 6px; touch-action:none; }
+  #resizer-v { width:6px; cursor:col-resize; }
+  #resizer-h { height:6px; cursor:row-resize; }
+  #resizer-v:hover, #resizer-h:hover { background:var(--accent); }
+  #yzed-hl-wrap { position:relative; flex:1 1 auto; min-height:0; overflow:hidden; background:#050a16; }
+  #yzed-hl-wrap.dragover { outline:2px dashed var(--accent); outline-offset:-4px; background:#0f1d36; }
+  #yzed-hl-pre, #code {
+    margin:0; padding:14px 14px 74px 14px; border:0;
+    font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:13px; line-height:20px; letter-spacing:0;
+    tab-size:2; white-space:pre; overflow:auto;
+    box-sizing:border-box; scrollbar-gutter:stable;
+    font-variant-ligatures:none;
+  }
+  #yzed-hl-pre { position:absolute; top:0; left:0; width:100%; height:100%; display:block; pointer-events:none; color:#e2e8f0; }
+  #code { position:absolute; top:0; left:0; width:100%; height:100%; display:block; background:transparent; color:transparent;
+          caret-color:#f8fafc; resize:none; outline:none; }
+  .t-s { color:#86efac } .t-c { color:#c4b5fd } .t-i { color:#fde047 } .t-k { color:#38bdf8; font-weight:400 }
+  #yzed-completions { flex:0 0 auto; display:flex; flex-wrap:wrap; gap:4px; padding:6px 8px;
+                      background:#0f172a; border-top:1px solid var(--line); font-family:ui-monospace,monospace; font-size:11px; }
+  #yzed-completions button { padding:2px 7px; border-radius:4px; border:1px solid #334155;
+                             background:#1e293b; color:#e2e8f0; cursor:pointer; }
+  #yzed-completions button:hover { background:#334155; }
+  #console { flex:0 0 150px; overflow:auto; background:var(--panel); font-size:12px; }
   #status { padding:6px 12px; color:var(--dim); border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); }
   #status.bad { color:var(--err); }
   .diag { display:flex; gap:10px; padding:5px 12px; cursor:pointer; border-bottom:1px solid #18233a; }
@@ -75,7 +108,6 @@ STUDIO_HTML = r"""<!doctype html>
   .diag .code { font-family:ui-monospace,monospace; min-width:44px; }
   .diag.error .code { color:var(--err); } .diag.warning .code { color:var(--warn); } .diag.info .code { color:var(--info); }
   .diag .hint { color:var(--dim); display:block; }
-  .right { background:#1b2438; display:flex; justify-content:center; min-height:0; padding:0; }
   #frame { width:100%; transition:width .15s; background:#fff; }
   .right.framed { padding:16px 0; } .right.framed #frame { border-radius:8px; box-shadow:0 0 0 1px var(--line); }
   iframe { width:100%; height:100%; border:0; background:#fff; border-radius:inherit; }
@@ -94,13 +126,24 @@ STUDIO_HTML = r"""<!doctype html>
 </header>
 <main>
   <section class="left">
-    <textarea id="code" spellcheck="false" aria-label="WDL source"></textarea>
+    <div id="yzed-hl-wrap">
+      <pre id="yzed-hl-pre" aria-hidden="true"></pre>
+      <textarea id="code" spellcheck="false" wrap="off" aria-label="WDL source"></textarea>
+    </div>
+    <div id="yzed-completions"></div>
+    <div id="resizer-h" title="Drag to resize console"></div>
     <div id="console" aria-live="polite"><div id="status">Ready</div><div id="list"></div></div>
   </section>
+  <div id="resizer-v" title="Drag to resize editor / preview"></div>
   <section class="right" id="right"><div id="frame"><iframe id="preview" title="Preview" sandbox="allow-scripts allow-modals"></iframe></div></section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+
 const SNIPPETS = {
   "Navbar": `NV#top_nav {gy90, , , pad=16 g=16} [
   TX2="My App" {w, , , tw=b ts=3}
@@ -157,164 +200,241 @@ const SNIPPETS = {
 };
 const STARTER = SNIPPETS["Navbar"] + SNIPPETS["KPI row"] + SNIPPETS["Login modal"];
 
-const ta = $('code');
-ta.value = localStorage.getItem('wdl.code') || STARTER;
-for (const k of Object.keys(SNIPPETS)) $('snip').add(new Option(k, k));
+const ta = $('code'), pre = $('yzed-hl-pre'), statusEl = $('status'), listEl = $('list');
 
-let lastHtml = '', timer = null, seq = 0;
+const ESC = { '&':'&amp;', '<':'&lt;', '>':'&gt;' };
+const esc = s => s.replace(/[&<>]/g, c => ESC[c]);
+const TOKEN = /("([^"\\\n]|\\.)*"?|!c\{[^}]*\}?|#[A-Za-z_]\w*|\b[A-Z]{2}\d?\b)/g;
+const highlight = src => esc(src).replace(TOKEN, m => {
+  const c = m[0] === '"' ? 's' : m[0] === '!' ? 'c' : m[0] === '#' ? 'i' : 'k';
+  return `<span class="t-${c}">${m}</span>`;
+});
+const syncScroll = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+let hlFrame = 0;
+const sync = () => {
+  if (hlFrame) return;
+  hlFrame = requestAnimationFrame(() => {
+    hlFrame = 0;
+    const v = ta.value;
+    pre.innerHTML = highlight(v) + (v.endsWith('\n') ? ' ' : '');
+    syncScroll();
+  });
+};
 
-async function run() {
-  const mine = ++seq;
-  localStorage.setItem('wdl.code', ta.value);
-  let d;
-  try {
-    const r = await fetch('/compile', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ code: ta.value }) });
-    d = await r.json();
-  } catch (e) {
-    $('status').textContent = 'Server not reachable'; $('status').className = 'bad'; return;
-  }
-  if (mine !== seq) return;               // a newer compile is already running
+let lastHtml = '', timer = 0, ctrl = null, lastSrc = null;
+const cache = new Map();
+const CACHE_MAX = 30;
+const schedule = () => { clearTimeout(timer); timer = setTimeout(run, 300); };
+
+function setStatus(text, bad) { statusEl.textContent = text; statusEl.className = bad ? 'bad' : ''; }
+
+function render(d) {
   lastHtml = d.html;
   $('preview').srcdoc = d.html;
-  const st = $('status');
-  st.className = d.errors ? 'bad' : '';
-  st.textContent = `${d.errors} error${d.errors === 1 ? '' : 's'} · ${d.warnings} warning${d.warnings === 1 ? '' : 's'} · ${d.ms} ms`;
-  const list = $('list'); list.textContent = '';
+  const plural = n => n === 1 ? '' : 's';
+  setStatus(`${d.errors} error${plural(d.errors)} · ${d.warnings} warning${plural(d.warnings)} · ${d.ms} ms`, d.errors);
+  const frag = document.createDocumentFragment();
   for (const x of d.diagnostics) {
-    const row = document.createElement('div'); row.className = 'diag ' + x.level; row.tabIndex = 0;
-    const pos = Object.assign(document.createElement('span'), { className:'pos', textContent:`line ${x.line}:${x.col}` });
-    const code = Object.assign(document.createElement('span'), { className:'code', textContent:x.code });
+    const row = document.createElement('div');
+    row.className = 'diag ' + x.level; row.tabIndex = 0;
+    row.dataset.line = x.line; row.dataset.col = x.col;
+    const pos = Object.assign(document.createElement('span'), { className: 'pos', textContent: `line ${x.line}:${x.col}` });
+    const code = Object.assign(document.createElement('span'), { className: 'code', textContent: x.code });
     const msg = document.createElement('span'); msg.textContent = x.message;
-    if (x.hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = x.hint; msg.appendChild(h); }
+    if (x.hint) {
+      const h = document.createElement('span'); h.className = 'hint'; h.textContent = x.hint; msg.appendChild(h);
+    }
     row.append(pos, code, msg);
-    const go = () => jump(x.line, x.col);
-    row.onclick = go; row.onkeydown = e => { if (e.key === 'Enter') go(); };
-    list.appendChild(row);
+    frag.appendChild(row);
+  }
+  listEl.replaceChildren(frag);
+}
+
+async function run(force) {
+  clearTimeout(timer);
+  const code = ta.value;
+  store.set('wdl.code', code);
+  if (force !== true && code === lastSrc) return;
+  ctrl?.abort();
+  ctrl = new AbortController();
+  let d = cache.get(code);
+  if (d) { cache.delete(code); }
+  else {
+    try {
+      const r = await fetch('/compile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }), signal: ctrl.signal
+      });
+      if (!r.ok) throw new Error('http ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      if (e.name !== 'AbortError') setStatus('Server not reachable', true);
+      return;
+    }
+  }
+  cache.set(code, d);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  lastSrc = code;
+  render(d);
+}
+
+function jump(line, col) {
+  const lines = ta.value.split('\n');
+  let off = 0;
+  for (let i = 0; i < line - 1 && i < lines.length; i++) off += lines[i].length + 1;
+  off += col - 1;
+  ta.focus(); ta.setSelectionRange(off, off + 1);
+  ta.scrollTop = Math.max(0, (line - 4) * 20);
+  syncScroll();
+}
+
+listEl.addEventListener('click', e => {
+  const r = e.target.closest('.diag'); if (r) jump(+r.dataset.line, +r.dataset.col);
+});
+listEl.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const r = e.target.closest('.diag'); if (r) jump(+r.dataset.line, +r.dataset.col);
+});
+
+function insertText(text) {
+  ta.focus();
+  if (!document.execCommand('insertText', false, text)) {
+    ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+    sync(); schedule();
   }
 }
-function jump(line, col) {
-  const lines = ta.value.split('\n'); let off = 0;
-  for (let i = 0; i < line - 1; i++) off += lines[i].length + 1;
-  off += col - 1; ta.focus(); ta.setSelectionRange(off, off + 1);
-  const lh = parseFloat(getComputedStyle(ta).lineHeight); ta.scrollTop = Math.max(0, (line - 4) * lh);
-}
-ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 300); });
+
+ta.addEventListener('input', () => { sync(); schedule(); });
+ta.addEventListener('scroll', syncScroll, { passive: true });
 ta.addEventListener('keydown', e => {
-  if (e.key === 'Tab') { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); }
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+  if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); insertText('  '); }
+  else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); /* ---------- drag and drop file loader ---------- */
+const hlWrap = $('yzed-hl-wrap');
+['dragenter', 'dragover'].forEach(ev => {
+  hlWrap.addEventListener(ev, e => {
+    e.preventDefault();
+    e.stopPropagation();
+    hlWrap.classList.add('dragover');
+  });
 });
-$('btnRun').onclick = run;
-$('btnExport').onclick = () => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([lastHtml], { type:'text/html' }));
-  a.download = 'wdl_page.html'; a.click(); URL.revokeObjectURL(a.href);
-};
-$('snip').onchange = e => {
+['dragleave', 'drop'].forEach(ev => {
+  hlWrap.addEventListener(ev, e => {
+    e.preventDefault();
+    e.stopPropagation();
+    hlWrap.classList.remove('dragover');
+  });
+});
+hlWrap.addEventListener('drop', e => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result !== 'string') return;
+    ta.value = reader.result;
+    sync();
+    run(true);
+    setStatus(`Loaded ${file.name}`, false);
+  };
+  reader.readAsText(file);
+});
+
+run(true); }
+});
+
+ta.value = store.get('wdl.code') || STARTER;
+sync();
+
+const snipSel = $('snip');
+snipSel.append(...Object.keys(SNIPPETS).map(k => new Option(k, k)));
+snipSel.onchange = e => {
   const s = SNIPPETS[e.target.value]; if (!s) return;
-  const at = ta.selectionStart, pre = ta.value.slice(0, at);
-  ta.setRangeText((pre && !pre.endsWith('\n') ? '\n' : '') + s, at, ta.selectionEnd, 'end');
-  e.target.value = ''; run();
+  const before = ta.value.slice(0, ta.selectionStart);
+  insertText((before && !before.endsWith('\n') ? '\n' : '') + s);
+  e.target.value = '';
 };
+
+$('btnRun').onclick = () => run(true);
+
+$('btnFormat').onclick = async e => {
+  const btn = e.currentTarget; btn.disabled = true;
+  try {
+    const res = await fetch('/format', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: ta.value })
+    });
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (typeof data.code === 'string' && data.code !== ta.value) {
+      ta.focus(); ta.select();
+      if (!document.execCommand('insertText', false, data.code)) { ta.value = data.code; sync(); }
+      run();
+    }
+  } catch { setStatus('Format failed', true); }
+  finally { btn.disabled = false; }
+};
+
+$('btnExport').onclick = () => {
+  const url = URL.createObjectURL(new Blob([lastHtml], { type: 'text/html' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: 'wdl_page.html' });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 $('vp').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   for (const x of $('vp').children) x.classList.toggle('on', x === b);
   $('frame').style.width = b.dataset.w;
   $('right').classList.toggle('framed', b.dataset.w !== '100%');
 };
-run();
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  const ta = document.getElementById('code');
-  const btnFormat = document.getElementById('btnFormat');
-  if (btnFormat && ta) {
-    btnFormat.addEventListener('click', async () => {
-      const res = await fetch('/format', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({code: ta.value})
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (typeof data.code === 'string') ta.value = data.code;
-    });
-  }
-  if (ta) {
-    fetch('/completions').then(r => r.json()).then(data => {
-      const bar = document.createElement('div');
-      bar.id = 'yzed-completions';
-      bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px;background:#0f172a;border-top:1px solid #334155;font-family:monospace;font-size:11px;';
-      (data.components || []).forEach(tok => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = tok;
-        b.style.cssText = 'padding:2px 6px;border-radius:4px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;';
-        b.onclick = () => {
-          const start = ta.selectionStart ?? ta.value.length;
-          const end = ta.selectionEnd ?? ta.value.length;
-          ta.value = ta.value.slice(0, start) + tok + ta.value.slice(end);
-          ta.focus();
-          ta.selectionStart = ta.selectionEnd = start + tok.length;
-        };
-        bar.appendChild(b);
-      });
-      ta.parentNode.insertBefore(bar, ta.nextSibling);
-    }).catch(() => {});
-  }
+
+const bar = $('yzed-completions');
+bar.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) insertText(b.textContent);
 });
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  const ta = document.getElementById('code');
-  if (!ta || document.getElementById('yzed-hl-wrap')) return;
+fetch('/completions').then(r => r.json()).then(data => {
+  const frag = document.createDocumentFragment();
+  for (const tok of data.components || []) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = tok;
+    frag.appendChild(b);
+  }
+  bar.appendChild(frag);
+}).catch(() => {});
 
-  const wrap = document.createElement('div');
-  wrap.id = 'yzed-hl-wrap';
-  wrap.style.cssText = 'position:relative;flex:1;display:flex;min-height:0;overflow:hidden;background:#0b1120;';
-
-  const pre = document.createElement('pre');
-  pre.setAttribute('aria-hidden', 'true');
-  pre.style.cssText = 'margin:0;padding:12px;position:absolute;inset:0;overflow:auto;pointer-events:none;white-space:pre-wrap;word-wrap:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.5;color:#e2e8f0;';
-
-  ta.parentNode.insertBefore(wrap, ta);
-  wrap.appendChild(pre);
-  wrap.appendChild(ta);
-
-  ta.style.position = 'relative';
-  ta.style.flex = '1';
-  ta.style.background = 'transparent';
-  ta.style.color = 'transparent';
-  ta.style.caretColor = '#f8fafc';
-  ta.style.padding = '12px';
-  ta.style.margin = '0';
-  ta.style.fontFamily = 'ui-monospace,SFMono-Regular,Menlo,monospace';
-  ta.style.fontSize = '13px';
-  ta.style.lineHeight = '1.5';
-  ta.style.border = '0';
-  ta.style.outline = 'none';
-  ta.style.resize = 'none';
-
-  const esc = str => str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const highlight = src => esc(src)
-    .replace(/"([^"\]|\.)*"/g, m => `<span style="color:#86efac">${m}</span>`)
-    .replace(/!c\{[^}]*\}/g, m => `<span style="color:#c4b5fd">${m}</span>`)
-    .replace(/#[A-Za-z_][A-Za-z0-9_]*/g, m => `<span style="color:#fde047">${m}</span>`)
-    .replace(/\b([A-Z]{2}\d?)\b/g, m => `<span style="color:#38bdf8;font-weight:600">${m}</span>`);
-
-  const sync = () => {
-    pre.innerHTML = highlight(ta.value) + (ta.value.endsWith('\n') ? ' ' : '');
-    pre.scrollTop = ta.scrollTop;
-    pre.scrollLeft = ta.scrollLeft;
-  };
-  ta.addEventListener('input', sync);
-  ta.addEventListener('scroll', () => {
-    pre.scrollTop = ta.scrollTop;
-    pre.scrollLeft = ta.scrollLeft;
+function dragger(el, onMove) {
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    let f = 0;
+    const move = ev => { if (f) return; f = requestAnimationFrame(() => { f = 0; onMove(ev); }); };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
   });
-  const btnFormat = document.getElementById('btnFormat');
-  if (btnFormat) btnFormat.addEventListener('click', () => setTimeout(sync, 120));
-  sync();
+}
+const mainEl = document.querySelector('main'), leftEl = document.querySelector('.left'), consoleEl = $('console');
+dragger($('resizer-v'), ev => {
+  const r = mainEl.getBoundingClientRect();
+  leftEl.style.width = Math.min(80, Math.max(20, (ev.clientX - r.left) / r.width * 100)) + '%';
 });
+dragger($('resizer-h'), ev => {
+  const h = leftEl.getBoundingClientRect().bottom - ev.clientY;
+  consoleEl.style.flex = `0 0 ${Math.min(500, Math.max(60, h))}px`;
+});
+
+run(true);
 </script>
 </body>
 </html>"""
+
+_STUDIO_BYTES_HEADERS = {"Cache-Control": "no-cache"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def studio():
+    return HTMLResponse(STUDIO_HTML, headers=_STUDIO_BYTES_HEADERS)
