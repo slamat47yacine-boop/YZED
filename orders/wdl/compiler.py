@@ -369,11 +369,13 @@ class _Parser:
                     self.skip_token(at)
                     continue
                 a, b, self.i = self.read_braces(em.end())
-                if em.group(1) != "c":
-                    self.warn("W505", f"event !{em.group(1)} is not implemented yet (only !c)", at)
+                ev_type = em.group(1)
+                if ev_type not in ("c", "i", "s", "h"):
+                    self.warn("W505", f"event !{ev_type} is not supported (use !c, !i, !s, !h)", at)
                     continue
                 dup("event", at)
-                el.event, el.event_idx = s[a:b].strip(), a
+                ev_body = s[a:b].strip()
+                el.event, el.event_idx = (ev_body if ev_type == "c" else f"__{ev_type}__{ev_body}"), a
             else:
                 break
 
@@ -602,9 +604,12 @@ class _Parser:
     def _event(self, el: Element):
         if el.event is None:
             return
-        action, _, arg = el.event.partition(":")
+        raw_ev = el.event[5:] if el.event.startswith(("__i__", "__s__", "__h__")) else el.event
+        first_cmd = raw_ev.split(";", 1)[0].strip()
+        action, _, arg = first_cmd.partition(":")
         action, arg = action.strip(), arg.strip()
-        if action not in KNOWN_ACTIONS:
+        wdl_actions = ("tog", "act", "filt", "toast", "copy", "add", "theme", "open", "close", "set")
+        if action not in KNOWN_ACTIONS and action not in wdl_actions:
             self.warn("W506", f"unknown action '{action}'", el.event_idx, "actions: " + " ".join(KNOWN_ACTIONS))
         elif action in ("open", "close") and not arg:
             self.err("E205", f"{action} needs a target id", el.event_idx, f"write !c{{{action}:login}}")
@@ -651,7 +656,12 @@ def _event_to_js(event: Optional[str]) -> str:
         js = f"window.__yzed.inc({json.dumps(arg)})"
     elif action == "dec":
         js = f"window.__yzed.dec({json.dumps(arg)})"
-    return f' onclick="{_esc(js)}"' if js else ""
+    if js:
+        return f' onclick="{_esc(js)}"'
+    if event.startswith(("__i__", "__s__", "__h__")):
+        ev_t = event[2]
+        return f' data-wdl-{ev_t}="{_esc(event[5:])}"'
+    return f' data-wdl-c="{_esc(event)}"' 
 
 
 def _href(link: str) -> Tuple[str, bool]:
