@@ -402,27 +402,69 @@ if (dlHtmlBtn) {
   });
 }
 
+function parseMultiPages(code) {
+  const re = /^\/\/\s*===\s*page:\s*([^=\n]+?)\s*===\s*$/gm;
+  const matches = [...code.matchAll(re)];
+  if (!matches.length) return null;
+  const pages = [];
+  for (let i = 0; i < matches.length; i++) {
+    let name = matches[i][1].trim();
+    if (!name.endsWith('.html')) name += '.html';
+    const start = matches[i].index + matches[i][0].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : code.length;
+    pages.push({ name, code: code.slice(start, end).trim() });
+  }
+  return pages;
+}
+
 const dlSplitBtn = $('btn-dl-split');
 if (dlSplitBtn) {
   dlSplitBtn.addEventListener('click', async () => {
-    const html = await getCompiledHtml();
-    if (!html) return;
-    const files = splitBundle(html);
-    downloadTextFile('index.html', files.html, 'text/html;charset=utf-8');
-    setTimeout(() => downloadTextFile('styles.css', files.css, 'text/css;charset=utf-8'), 150);
-    setTimeout(() => downloadTextFile('app.js', files.js, 'application/javascript;charset=utf-8'), 300);
-    if (typeof setStatus === 'function') setStatus('Downloaded index.html, styles.css, app.js', false);
+    const pages = parseMultiPages(ta.value);
+    if (!pages) {
+      const html = await getCompiledHtml();
+      if (!html) return;
+      const files = splitBundle(html);
+      downloadTextFile('index.html', files.html, 'text/html;charset=utf-8');
+      setTimeout(() => downloadTextFile('styles.css', files.css, 'text/css;charset=utf-8'), 150);
+      setTimeout(() => downloadTextFile('app.js', files.js, 'application/javascript;charset=utf-8'), 300);
+      if (typeof setStatus === 'function') setStatus('Downloaded index.html, styles.css, app.js', false);
+      return;
+    }
+    const allCss = [];
+    const allJs = [];
+    const htmlFiles = [];
+    for (const pg of pages) {
+      const res = await fetch('/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: pg.code })
+      });
+      if (!res.ok) {
+        if (typeof setStatus === 'function') setStatus(`Compile failed for ${pg.name}`, true);
+        return;
+      }
+      const data = await res.json();
+      const rawHtml = data.html || data.page || '';
+      const files = splitBundle(rawHtml);
+      if (files.css && !allCss.includes(files.css)) allCss.push(files.css);
+      if (files.js && !allJs.includes(files.js)) allJs.push(files.js);
+      htmlFiles.push({ name: pg.name, html: files.html });
+    }
+    let delay = 0;
+    for (const hf of htmlFiles) {
+      setTimeout(() => downloadTextFile(hf.name, hf.html, 'text/html;charset=utf-8'), delay);
+      delay += 150;
+    }
+    setTimeout(() => downloadTextFile('styles.css', allCss.join('\n\n'), 'text/css;charset=utf-8'), delay);
+    setTimeout(() => downloadTextFile('app.js', allJs.join('\n\n'), 'application/javascript;charset=utf-8'), delay + 150);
+    if (typeof setStatus === 'function') {
+      setStatus(`Downloaded ${htmlFiles.map(x => x.name).join(', ')}, styles.css, app.js`, false);
+    }
   });
 }
 
 run(true);
-    setStatus(`Loaded ${file.name}`, false);
-  };
-  reader.readAsText(file);
-});
-
-run(true); }
-});
 
 ta.value = store.get('wdl.code') || STARTER;
 sync();

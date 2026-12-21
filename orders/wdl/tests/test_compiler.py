@@ -110,7 +110,7 @@ class Syntax(unittest.TestCase):
     def test_loops(self):
         h, _ = compile_wdl('CD1*3g3 [ TX3="a" ]')
         self.assertEqual(h.count('class="cd1 '), 3)
-        self.assertIn("repeat(3,1fr)", h)
+        self.assertIn("--wdl-cols:3", h)
 
     def test_external_links_are_safe(self):
         h, _ = compile_wdl('BT1="x" ->url:https://example.com')

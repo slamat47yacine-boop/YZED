@@ -728,7 +728,7 @@ def _render_element(el: Element, counter: List[int], css_parts: List[str],
             return f'<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:16px">{repeated}</div>'
         if el.loop_layout and el.loop_layout.startswith("g"):
             cols = el.loop_layout[1:]
-            return f'<div style="display:grid;grid-template-columns:repeat({cols},1fr);gap:16px;margin-top:16px">{repeated}</div>'
+            return f'<div class="wdl-grid" style="--wdl-cols:{cols}">{repeated}</div>'
         return f'<div style="display:flex;flex-direction:column;gap:16px;margin-top:16px">{repeated}</div>'
     return item_html
 
@@ -751,7 +751,14 @@ def compile_wdl_ex(source: str) -> CompileResult:
         if key not in seen:
             seen.add(key)
             diags.append(d)
-    return CompileResult("\n".join(html_parts), "\n".join(css_parts), diags)
+    responsive_base = (
+        "*,*::before,*::after{box-sizing:border-box}"
+        "img,video,svg{max-width:100%;height:auto}"
+        ".wdl-grid{display:grid;grid-template-columns:repeat(var(--wdl-cols,3),minmax(0,1fr));gap:16px;margin-top:16px}"
+        "@media (max-width:1024px){.wdl-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}"
+        "@media (max-width:640px){.wdl-grid{grid-template-columns:minmax(0,1fr);gap:12px}}"
+    )
+    return CompileResult("\n".join(html_parts), responsive_base + "\n" + "\n".join(css_parts), diags)
 
 
 def compile_wdl(source: str) -> Tuple[str, str]:
