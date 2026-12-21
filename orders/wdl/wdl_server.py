@@ -464,10 +464,9 @@ if (dlSplitBtn) {
   });
 }
 
-run(true);
-
 ta.value = store.get('wdl.code') || STARTER;
 sync();
+run(true);
 
 const snipSel = $('snip');
 snipSel.append(...Object.keys(SNIPPETS).map(k => new Option(k, k)));
