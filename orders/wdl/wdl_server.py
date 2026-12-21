@@ -222,7 +222,13 @@ const sync = () => {
   });
 };
 
-let lastHtml = '', timer = 0, ctrl = null, lastSrc = null;
+let lastHtml = '', timer = 0, ctrl = null, lastSrc = null, activePreviewPage = null;
+window.addEventListener('message', e => {
+  if (e.data && e.data.type === 'wdl-nav' && e.data.page) {
+    activePreviewPage = e.data.page;
+    run(true);
+  }
+});
 const cache = new Map();
 const CACHE_MAX = 30;
 const schedule = () => { clearTimeout(timer); timer = setTimeout(run, 300); };
@@ -231,7 +237,21 @@ function setStatus(text, bad) { statusEl.textContent = text; statusEl.className 
 
 function render(d) {
   lastHtml = d.html;
-  $('preview').srcdoc = d.html;
+  const navScript = '<scr' + 'ipt>' +
+    'document.addEventListener("click", function(ev) {' +
+    '  var el = ev.target && ev.target.closest ? ev.target.closest("a[href], button[data-href]") : null;' +
+    '  if (!el) return;' +
+    '  var href = (el.getAttribute("href") || el.getAttribute("data-href") || "").trim();' +
+    '  if (!href || href[0] === "#" || href.indexOf("http:") === 0 || href.indexOf("https:") === 0 || href.indexOf("mailto:") === 0 || href.indexOf("tel:") === 0) return;' +
+    '  ev.preventDefault();' +
+    '  ev.stopPropagation();' +
+    '  var page = href.indexOf("./") === 0 ? href.slice(2) : href;' +
+    '  if (page && page.indexOf(".html") === -1) page += ".html";' +
+    '  parent.postMessage({ type: "wdl-nav", page: page }, "*");' +
+    '}, true);' +
+    '</scr' + 'ipt>';
+  const injectedHtml = d.html.includes('</body>') ? d.html.replace('</body>', navScript + '</body>') : d.html + navScript;
+  $('preview').srcdoc = injectedHtml;
   const plural = n => n === 1 ? '' : 's';
   setStatus(`${d.errors} error${plural(d.errors)} · ${d.warnings} warning${plural(d.warnings)} · ${d.ms} ms`, d.errors);
   const frag = document.createDocumentFragment();
@@ -253,13 +273,28 @@ function render(d) {
 
 async function run(force) {
   clearTimeout(timer);
-  const code = ta.value;
-  store.set('wdl.code', code);
-  if (force !== true && code === lastSrc) return;
+  const fullCode = ta.value;
+  store.set('wdl.code', fullCode);
+  let code = fullCode;
+  let currentLabel = '';
+  if (typeof parseMultiPages === 'function') {
+    const pages = parseMultiPages(fullCode);
+    if (pages && pages.length) {
+      let target = pages.find(pg => pg.name === activePreviewPage);
+      if (!target) {
+        target = pages[0];
+        activePreviewPage = target.name;
+      }
+      code = target.code;
+      currentLabel = ` [${target.name} · ${pages.length} pages]`;
+    }
+  }
+  const cacheKey = code;
+  if (force !== true && (fullCode + '::' + activePreviewPage) === lastSrc) return;
   ctrl?.abort();
   ctrl = new AbortController();
-  let d = cache.get(code);
-  if (d) { cache.delete(code); }
+  let d = cache.get(cacheKey);
+  if (d) { cache.delete(cacheKey); }
   else {
     try {
       const r = await fetch('/compile', {
@@ -273,10 +308,11 @@ async function run(force) {
       return;
     }
   }
-  cache.set(code, d);
+  cache.set(cacheKey, d);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-  lastSrc = code;
+  lastSrc = fullCode + '::' + activePreviewPage;
   render(d);
+  if (currentLabel) setStatus(statusEl.textContent + currentLabel, d.errors);
 }
 
 function jump(line, col) {
@@ -309,7 +345,10 @@ ta.addEventListener('input', () => { sync(); schedule(); });
 ta.addEventListener('scroll', syncScroll, { passive: true });
 ta.addEventListener('keydown', e => {
   if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); insertText('  '); }
-  else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); /* ---------- drag and drop file loader ---------- */
+  else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(true); }
+});
+
+/* ---------- drag and drop file loader ---------- */
 const hlWrap = $('yzed-hl-wrap');
 ['dragenter', 'dragover'].forEach(ev => {
   hlWrap.addEventListener(ev, e => {
@@ -333,7 +372,12 @@ hlWrap.addEventListener('drop', e => {
     if (typeof reader.result !== 'string') return;
     ta.value = reader.result;
     sync();
-    
+    run(true);
+    setStatus(`Loaded ${file.name}`, false);
+  };
+  reader.readAsText(file);
+});
+
 /* ---------- export HTML / CSS / JS ---------- */
 function downloadTextFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
