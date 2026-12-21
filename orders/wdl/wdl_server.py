@@ -121,7 +121,8 @@ STUDIO_HTML = r"""<!doctype html>
     <button data-w="100%" class="on">Desktop</button><button data-w="768px">Tablet</button><button data-w="390px">Mobile</button>
   </div>
   <button class="btn" id="btnFormat">Format</button>
-  <button class="btn" id="btnExport">Export HTML</button>
+  <button class="btn" id="btnExport" title="Download single standalone index.html">Download HTML</button>
+  <button class="btn" id="btn-dl-split" title="Download separate index.html, styles.css, and app.js">Download HTML/CSS/JS</button>
   <button class="btn primary" id="btnRun">Compile</button>
 </header>
 <main>
