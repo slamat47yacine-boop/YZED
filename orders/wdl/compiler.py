@@ -705,7 +705,7 @@ def _render_element(el: Element, counter: List[int], css_parts: List[str],
     content = _esc(el.content or "")
 
     if el.code == "IN":
-        return f'<input class="{cls} {uid}" type="text" placeholder="{content}" />'
+        return f'<input class="{cls} {uid}" type="text" placeholder="{content}"{onclick} />'
     if el.code in ("IM", "AV"):
         alt = _esc(el.attrs.get("alt", ""))
         return f'<img class="{cls} {uid}" src="{content}" alt="{alt}"{onclick}>'
