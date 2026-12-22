@@ -205,7 +205,7 @@ class Warnings(unittest.TestCase):
         self.assertIn("W501", codes('BT1="x" {bl, , , wT bl80}', "warning"))
 
     def test_unimplemented_event(self):
-        self.assertIn("W505", codes('BT1="x" !h{alert:hi}', "warning"))
+        self.assertIn("W505", codes('BT1="x" !z{alert:hi}', "warning"))
 
     def test_modal_without_name(self):
         self.assertIn("W510", codes('MD1 {w}', "warning"))
